@@ -156,4 +156,34 @@ export type User = typeof usersTable.$inferSelect;
 export type Bank = typeof banksTable.$inferSelect;
 export type Association = typeof associationsTable.$inferSelect;
 export type Merchant = typeof merchantsTable.$inferSelect;
+export const bankMonthlySummaryTable = pgTable(
+  "bank_monthly_summary",
+  {
+    bank: text("bank").notNull(),
+    bin: text("bin"),
+    period: text("period").notNull(),
+    merchants: bigint("merchants", { mode: "number" }),
+    totalVolume: doublePrecision("total_volume"),
+    totalTrans: doublePrecision("total_trans"),
+    totalIncome: doublePrecision("total_income"),
+    interchangeFees: doublePrecision("interchange_fees"),
+    cardBrandFees: doublePrecision("card_brand_fees"),
+    visaFeesEst: doublePrecision("visa_fees_est"),
+    mcFeesEst: doublePrecision("mc_fees_est"),
+    discoverFeesEst: doublePrecision("discover_fees_est"),
+    amexFeesEst: doublePrecision("amex_fees_est"),
+    tsysProcessingFees: doublePrecision("tsys_processing_fees"),
+    chargebackFees: doublePrecision("chargeback_fees"),
+    pciRegFees: doublePrecision("pci_reg_fees"),
+    totalExpense: doublePrecision("total_expense"),
+    netRevenue: doublePrecision("net_revenue"),
+    netResidual: doublePrecision("net_residual"),
+  },
+  (t) => [
+    index("bms_bank_idx").on(t.bank),
+    index("bms_period_idx").on(t.period),
+  ],
+);
+
 export type MonthlyRow = typeof monthlySummaryTable.$inferSelect;
+export type BankMonthlyRow = typeof bankMonthlySummaryTable.$inferSelect;

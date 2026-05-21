@@ -1,9 +1,11 @@
 import { Router, type IRouter } from "express";
 import { sql, desc } from "drizzle-orm";
+import { and, eq, gte, lte } from "drizzle-orm";
 import {
   db,
   monthlySummaryTable,
   merchantsTable,
+  bankMonthlySummaryTable,
 } from "@workspace/db";
 import { parseFilters, whereOf } from "../lib/filters";
 
@@ -140,15 +142,20 @@ router.get("/portfolio/cost-breakdown", async (req, res): Promise<void> => {
 
 router.get("/portfolio/card-brand-split", async (req, res): Promise<void> => {
   const f = parseFilters(req.query as Record<string, unknown>);
-  const where = whereOf(f);
+  const b = bankMonthlySummaryTable;
+  const conds = [];
+  if (f.from) conds.push(gte(b.period, f.from));
+  if (f.to) conds.push(lte(b.period, f.to));
+  if (f.bank) conds.push(eq(b.bank, f.bank));
+  const where = conds.length > 0 ? and(...conds) : undefined;
   const [agg] = await db
     .select({
-      visa: sql<number>`0`,
-      mc: sql<number>`0`,
-      discover: sql<number>`0`,
-      amex: sql<number>`0`,
+      visa: sql<number>`coalesce(sum(${b.visaFeesEst}), 0)`,
+      mc: sql<number>`coalesce(sum(${b.mcFeesEst}), 0)`,
+      discover: sql<number>`coalesce(sum(${b.discoverFeesEst}), 0)`,
+      amex: sql<number>`coalesce(sum(${b.amexFeesEst}), 0)`,
     })
-    .from(m)
+    .from(b)
     .where(where ?? sql`true`);
   const items = [
     { brand: "Visa", estAmount: Number(agg?.visa ?? 0) },
