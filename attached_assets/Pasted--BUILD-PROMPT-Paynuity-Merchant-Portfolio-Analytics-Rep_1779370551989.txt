@@ -1,0 +1,269 @@
+# BUILD PROMPT — Paynuity Merchant Portfolio Analytics & Reporting Dashboard
+
+You are building a production-quality, interactive **analytics and reporting dashboard** for a
+payment-processing **residual portfolio**. Read this entire brief, then scaffold the app, wire it to
+the provided SQLite database, and implement every screen, KPI, chart, filter, drill-down, and the
+required error-handling behavior described below.
+
+---
+
+## 1. MISSION
+Give an executive and an analyst a single tool to **see the whole card-processing business and drill
+all the way down** — from the total portfolio, to a sponsor bank (BIN), to an ISO/association, to an
+individual merchant, to a single month — with rich graphs and exportable reports. It must surface
+**every part of processing that matters**: processing volume, transaction counts, revenue, interchange,
+card-brand/assessment fees (Visa/Mastercard/Discover/Amex), processor (TSYS) fees, chargebacks, PIN
+debit, net residual, and revenue share.
+
+---
+
+## 2. RECOMMENDED TECH STACK
+- **Frontend:** React + TypeScript (Vite or Next.js), Tailwind CSS, a charting library (Recharts or
+  ECharts), and a virtualized data grid (TanStack Table) for large tables.
+- **Backend/API:** Python **FastAPI** (or Node/Express) exposing read-only, parameterized SQL endpoints.
+- **Database:** the supplied **SQLite** file `Portfolio.db` (read-only). ~570k rows in the largest table.
+  Use the pre-aggregated summary tables for top-level views and indexed queries for drill-downs.
+- Add a simple in-memory/query cache. Single-tenant; light auth (one login) is fine.
+- (Acceptable fast alternative for a first cut: a Python **Streamlit** app — but the React+FastAPI
+  version is preferred for the drill-down UX and report exports.)
+
+---
+
+## 3. DATA SOURCE — SQLite `Portfolio.db` (read-only)
+The database models a payment-processing residual portfolio. **Currency = USD.** Periods are months as
+`YYYY-MM` text. Coverage: **2019-11 through 2026-03**.
+
+### Tables and grain
+
+**`banks`** (9 rows) — sponsor banks / BINs.
+`bank_name, bin, association_prefix, n_merchants, notes`
+Banks: WAB (BIN 412811), Esquire (432118), Wells (464442), Merrick/DPS (409413), PaySafe (464563),
+CardConnect (421194), Upserve (491324), CoCard (481183), NABCO (408466, no merchants yet).
+
+**`associations`** (63 rows) — ISOs within each bank.
+`association_id (6-digit), bank, bin, merchant_count`
+
+**`merchants`** (17,604 rows) — one row per unique merchant (the dimension table).
+`merchant_key (PK, 21-digit = BIN+MID), bank, bin, bank_id, processor, association_id,
+merchant_id (15-digit MID), merchant_dba, sic_code, date_open, date_closed, high_risk_category,
+address_line1, address_line2, city, state, zip, taxid, agent_id, address_source,
+first_period, last_period, n_months, source_format, extras_json`
+- `processor` is **TSYS** or **FD_NORTH**.
+- `date_closed` non-null => closed merchant.
+
+**`monthly_summary`** (570,424 rows) — **THE MASTER FACT TABLE: one row per merchant per month**
+(monthly AGGREGATE figures). Join to `merchants` on `merchant_key`.
+Keys/dims: `row_id, merchant_key, bank, bin, association_id, merchant_id, residual_period,
+source_file, source_format, processor, bank_id`.
+Headline measures: `Total_Sales` (processing volume $), `Total_Trans` (transaction count),
+`Bankcard_Return_Sales, Bankcard_Return_Trans, CB_Sales, CB_Trans, PIN_Debit_Sales, PIN_Debit_Trans`.
+Revenue measures (`Rev_*`): `Rev_Discount_Fees, Rev_Interchange_Fees, Rev_PIN_Debit_Interchange,
+Rev_Card_Brand, Rev_Auths, Rev_Trans, Rev_Batches, Rev_AVS, Rev_Merch_Service, Rev_Reg_Admin, Rev_POS,
+Rev_PCI, Rev_CB, Rev_Non_PCI_Compliance, Rev_Online_Reporting, Rev_Debit_Access, Rev_Mo_Min,
+Rev_Wireless, Rev_Total`.
+Expense measures (`Exp_*` and `Cost_*`): `Exp_Interchange, Exp_PIN_Debit_Interchange, Exp_Card_Brand,
+Exp_BIN_Fee, Exp_Auth_Dial, Exp_Auth_IP, Exp_Auth_SSL, Exp_Auth_Datawire, Exp_PIN_Debit_Auths,
+Exp_Settlement, Exp_Batches, Exp_AVS, Exp_HD_Calls, Exp_ARU_Auths, Exp_Auth_Voice, Exp_Auth_Wireless,
+Exp_CB, Exp_Merchant_Serv, Exp_PCI, Exp_Regulatory, Exp_PCI_Non_Compliance, Exp_POS, Exp_Online_Reports,
+Exp_Wireless, Exp_Write_Off, Exp_Total`, plus matching `Cost_*` and count columns
+(`Auths_Dial, Auths_IP, Batches, AVS, HD_Calls`, etc.).
+Bottom line: `Net_Rev_Total, Net_Residual, Rev_Share_Percent`, plus referral/RMS fields
+(`ReferralResidual, ReferralResidualRate, RMSNetResiduals, RMSNetIncome, ReferralResidualAmount`) and
+dispute fields (`Amex_Dispute, Amex_Retrievals, Discover_Dispute, Discover_Retrievals`).
+`extras_json` = original raw source columns preserved as JSON (optional to surface).
+
+**`bank_monthly_summary`** (370 rows) — **pre-aggregated per bank per month** (use for fast top-level
+charts/KPIs): `bank, bin, period, merchants, total_volume, total_trans, total_income, interchange_fees,
+card_brand_fees, visa_fees_est, mc_fees_est, discover_fees_est, amex_fees_est, tsys_processing_fees,
+chargeback_fees, pci_reg_fees, total_expense, net_revenue, net_residual`.
+
+**`bank_summary`** (8 rows) — per-bank lifetime rollup (same measures, plus `months, first_period,
+last_period, merchant_months`).
+
+**`schema_map`** (516 rows) — provenance: how each source column mapped into the schema. Admin view only.
+
+**`missing_address`** (9,717 rows) — merchants still needing an address lookup. Admin/data-quality view.
+
+### Relationships
+`banks.bank_name = merchants.bank = monthly_summary.bank`;
+`associations.association_id = merchants.association_id = monthly_summary.association_id`;
+`merchants.merchant_key = monthly_summary.merchant_key` (1-to-many).
+
+---
+
+## 4. DOMAIN GLOSSARY (use these as tooltips/labels)
+- **BIN** — Bank Identification Number; the sponsor bank a portfolio settles under.
+- **ISO / Association** — Independent Sales Organization grouping merchants under a bank.
+- **MID / Merchant** — a business that accepts cards.
+- **Processing Volume (`Total_Sales`)** — dollars processed.
+- **Interchange** — fees paid to issuing banks (largest cost).
+- **Card-Brand / Assessment fees** — Visa/Mastercard/Discover/Amex network fees.
+- **Processor (TSYS) fees** — authorization, settlement, batch, BIN fees.
+- **Chargeback** — disputed transaction.
+- **Net Residual** — the portfolio's profit after costs / revenue share — the key P&L line.
+- **Revenue Share** — the % of net the ISO/partner keeps.
+
+---
+
+## 5. DATA CAVEATS — SHOW THESE CLEARLY IN THE UI
+1. `monthly_summary` is **monthly aggregate** data. **There is NO individual transaction-level data**
+   in this database (a transaction-level feed will be added later).
+2. Some financial fields are **synthetically estimated** where a source bank did not report them.
+3. The Visa/MC/Discover/Amex split columns (`*_est`) use **standard network share** — they are estimates.
+4. Rows with `source_format = 'PROJECTED'` are **forecast/projected months** (roughly 2024-10 → 2026-03,
+   varies by bank), not actuals. **Visually flag projected periods** (e.g., dashed line / shaded band /
+   "Projected" badge) and offer an "Actuals only" toggle.
+
+---
+
+## 6. NAVIGATION & DRILL-DOWN HIERARCHY
+`Portfolio (all banks)` → `Bank` → `Association (ISO)` → `Merchant` → `Month` → `Transactions*`.
+Every chart element, table row, and KPI tile drills into the next level. Breadcrumbs + back. Global
+filters persist across levels.
+(*Transactions level has no data — see Section 8.)
+
+---
+
+## 7. SCREENS / PAGES (build all)
+1. **Executive Overview** — portfolio totals & trends (all banks combined).
+2. **Bank Detail** — one sponsor bank, its associations and merchants.
+3. **Association (ISO) Detail** — one association, its merchants and performance.
+4. **Merchant Detail** — one merchant: monthly history, P&L, processing profile.
+5. **Fee & Cost Analysis** — interchange vs card-brand vs processor vs chargebacks; Visa/MC/Disc/Amex
+   split; cost ratios.
+6. **Trends / Time Series** — volume, transactions, revenue, net residual over 2019→2026 with the
+   projected band flagged.
+7. **Merchant Explorer** — searchable, filterable, sortable, paginated grid of all 17,604 merchants;
+   click row → Merchant Detail; export to CSV.
+8. **Geography** — merchant counts/volume by state/city (map or choropleth) using address fields.
+9. **Transactions Drill-down** — see Section 8 (always the error state).
+10. **Data Quality / Admin** — `missing_address`, `schema_map`, projected-vs-actual coverage, synthetic
+    field notes.
+
+---
+
+## 8. REQUIRED ERROR-HANDLING FOR MISSING DATA
+Any screen, report, or drill-down that needs data **not present** in the database must NOT crash or
+render blank. Instead render a clean **error state** with this exact message:
+
+> **"There was an error — please see your administrator or try again later."**
+
+Include a **Retry** button and keep navigation/breadcrumbs intact. Apply this specifically to:
+- The **Transactions drill-down** (individual transactions beneath a merchant-month) — there is no
+  transaction-level data, so this view ALWAYS shows the error.
+- Any detail report/query that returns **zero rows** for the selected scope, or a required field that is
+  null/unavailable for the selection.
+Do not surface raw stack traces or empty grids — only the friendly error state.
+
+---
+
+## 9. KPIs & CHART SPECS
+**Executive Overview KPI tiles:** Total Processing Volume, Total Transactions, Total Income, Total
+Expense, **Net Residual**, Active Merchants, Avg Revenue Share %, Chargeback ratio. Each with
+period-over-period delta.
+**Charts:**
+- Monthly **Volume** and **Net Residual** trend (line/area), projected months flagged.
+- **Net Residual by Bank** (stacked bar or treemap).
+- **Cost breakdown** (donut): Interchange / Card-Brand / TSYS Processing / Chargebacks / PCI&Reg / Other.
+- **Card-brand split** (Visa/MC/Discover/Amex) bar — labeled "estimated".
+- **Top 10 merchants** by volume and by net residual (bar).
+- **Volume by Processor** (TSYS vs FD_NORTH) and **by SIC/industry** (bar).
+- Bank/Association/Merchant detail pages reuse these scoped to the selection, plus a monthly P&L table
+  (Income → less Interchange → less Card-Brand → less Processing → less Chargebacks → = Net Residual).
+
+---
+
+## 10. GLOBAL FILTERS
+Month/date range, Bank, Association, Processor (TSYS/FD_NORTH), SIC code, High-risk flag, Account status
+(open/closed via `date_closed`), and **Actuals vs Projected**. Filters apply everywhere and are
+reflected in the URL (shareable).
+
+---
+
+## 11. NON-FUNCTIONAL REQUIREMENTS
+- **Performance:** use `bank_monthly_summary`/`bank_summary` for portfolio/bank charts; index-backed
+  queries + pagination/virtualization for merchant-level grids; cache aggregates. Never `SELECT *` the
+  570k-row table to the client.
+- **Exports:** every table/report exportable to CSV; key reports exportable to PDF (print-friendly).
+- **Responsive** (desktop-first, usable on tablet), light/dark theme, accessible (keyboard + ARIA).
+- **Money formatting:** USD with thousands separators; large numbers as $X.XXM / $X.XXB on tiles.
+- Read-only app; no writes to the database.
+
+---
+
+## 12. REPORTS CATALOG (build all)
+Each report is a dedicated page with: header KPI tiles, a primary chart, a drill-down detail table, the
+global filters (Section 10), and CSV + PDF export. Reports whose required data is NOT in the database
+must render the standard error state from Section 8 ("There was an error — please see your administrator
+or try again later.") — never a blank or all-zero report.
+
+### A. Reserve Report  — ⚠ REQUIRES reserve data not yet in the DB
+Purpose: risk reserves held against merchants. Metrics: Beginning Balance, Reserve Additions, Reserve
+Releases, Ending Balance, Reserve % of monthly volume, Reserve vs chargeback exposure. Dimensions:
+merchant / association / bank / month (monthly + yearly). **Data dependency:** needs a `reserves` table
+(`merchant_key, period, beginning_balance, additions, releases, ending_balance`). That table is **not yet
+present**, so until it is loaded this report shows the standard error state. (Source note: the DPS "Reserves"
+sheet carries real DPS reserve balances; other banks would need reserve figures supplied or generated.)
+
+### B. Chargeback Report  — ✓ supported by current data
+Metrics: chargeback count (`CB_Trans`) and amount (`CB_Sales`), **chargeback-to-sales ratio**
+(`CB_Sales/Total_Sales`), **chargeback-to-count ratio** (`CB_Trans/Total_Trans`), chargeback cost (`Exp_CB`),
+plus dispute & retrieval counts/amounts (`Amex_Dispute, Amex_Retrievals, Discover_Dispute, Discover_Retrievals`).
+Flag merchants exceeding card-brand monitoring thresholds (e.g., count ratio > 0.9%/1.0%). Dimensions:
+merchant / association / bank / month; trend line; "top offenders" table. Source: `monthly_summary`.
+
+### C. Merchant Attrition Report (monthly & yearly)  — ✓ supported
+Metrics: New/Boarded (merchants with `date_open` in period), Closed (`date_closed` in period), Churned
+(non-closed merchants with no activity after `last_period`), Active count, **Gross attrition %**, Net
+attrition, **Retention %**, **Residual churn $** (net residual lost from departed merchants), and
+**cohort retention curves** by boarding month/year. Monthly/Yearly toggle. Source: `merchants`
+(`date_open, date_closed, first_period, last_period`) + activity in `monthly_summary`.
+
+### D. Industry-standard reports (acquirer / ISO / Stripe-style)
+Build each; ✓ = supported now, ◐ = partially supported (show error state for the missing metric),
+✗ = not in DB (full error state).
+4.  **Processing Volume / GPV** — volume, transactions, avg ticket (`Total_Sales/Total_Trans`). ✓
+5.  **Residual / Net Revenue P&L** — income → interchange → card-brand → processor → chargebacks → net
+    residual, with margin % and revenue share. ✓
+6.  **Interchange & Assessments** — interchange expense + Visa/MC/Discover/Amex (est) with effective bps
+    (fees / volume × 10,000). ✓ (brand split labeled "estimated")
+7.  **Fee Income / Effective-Rate** — revenue by fee type (discount, auth, batch, AVS, PCI, monthly min,
+    etc.) and basis points per merchant. ✓
+8.  **Disputes & Retrievals** — Amex/Discover dispute & retrieval counts and amounts. ✓
+9.  **Refunds / Returns** — `Bankcard_Return_Sales`/`Bankcard_Return_Trans`, return ratio. ✓
+10. **PIN Debit** — PIN debit sales/trans/interchange. ✓
+11. **Authorization** — auth counts & costs by channel (Dial/IP/SSL/Datawire/ARU/Voice). ◐ approval/decline
+    rates are NOT in the data → show error state for those metrics.
+12. **Settlement / Batch** — settlement & batch counts and fees. ◐ daily funding detail NOT available → error.
+13. **Merchant Statement / Scorecard** — one-page per-merchant summary (volume, trans, fees, net residual,
+    chargeback ratio, reserve). ✓ (reserve line shows error until the reserves table is loaded)
+14. **Portfolio Growth & Cohort** — boarding cohorts and retained volume/residual by cohort. ✓
+15. **Top Merchants / Concentration** — top-N by volume & residual, % concentration in top 10, HHI. ✓
+16. **Industry / Vertical (SIC/MCC)** — volume & residual by industry code. ✓
+17. **Geographic** — volume/merchants by state/city; merchants lacking an address grouped as "Unmapped". ◐
+18. **High-Risk / Risk Exposure** — high-risk merchant volume + chargeback exposure (+ reserves once loaded). ◐
+19. **Profitability / Margin** — net residual margin and revenue share by bank/association/merchant. ✓
+20. **Payouts / Funding Reconciliation** (Stripe Balance/Payout analog) — ✗ no payout/settlement-bank data → error state.
+21. **Transaction-level / Ledger detail** (Stripe Payments & Balance analog) — ✗ no transaction-level data → error state.
+
+Mirror Stripe's reporting affordances (summary cards + time series + breakdown table + export) for the
+Payments, Net-volume, Fees, Disputes, Refunds, Payouts, and Balance report patterns.
+
+
+## 13. ACCEPTANCE CHECKLIST
+- [ ] Connects to `Portfolio.db`; all 8 tables queryable.
+- [ ] Drill-down works Portfolio → Bank → Association → Merchant → Month with breadcrumbs + filters.
+- [ ] All KPIs and charts in Section 9 render with correct USD aggregates.
+- [ ] Projected months are visually flagged; "Actuals only" toggle works.
+- [ ] Card-brand split and synthetic fields are labeled as estimates.
+- [ ] **Transactions drill-down and any missing-data view show the exact error message** with Retry.
+- [ ] Merchant Explorer handles 17,604 rows smoothly (search/sort/filter/paginate/export).
+- [ ] CSV export on every grid; PDF on key reports.
+- [ ] No raw errors/blank screens; performance acceptable on the 570k-row table.
+
+- [ ] Reports Catalog (Section 12) implemented: Reserve, Chargeback, Merchant Attrition (monthly+yearly), and the industry-standard set.
+- [ ] Chargeback ratios and card-brand monitoring threshold flags compute correctly.
+- [ ] Attrition shows boarded/closed/churned, retention %, residual churn, and cohort curves; monthly & yearly toggle.
+- [ ] Reserve, Payouts, and Transaction-level/Ledger reports show the standard error state (data not in DB), with Retry.
+
+Deliver the running app plus a short README on how to run it and where to place `Portfolio.db`.
