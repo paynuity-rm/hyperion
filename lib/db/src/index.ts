@@ -7,14 +7,25 @@ import * as schema from "./schema";
 
 const { Pool } = pg;
 
-const url = process.env.SUPABASE_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!url) {
+const supaHost = process.env.SUPABASE_DB_HOST;
+const supaPassword = process.env.SUPABASE_DB_PASSWORD;
+const useComponents = Boolean(supaHost && supaPassword);
+
+const url = useComponents
+  ? undefined
+  : (process.env.SUPABASE_DATABASE_URL ?? process.env.DATABASE_URL);
+
+if (!useComponents && !url) {
   throw new Error(
-    "DATABASE_URL or SUPABASE_DATABASE_URL must be set. Did you forget to provision a database?",
+    "Set SUPABASE_DB_HOST + SUPABASE_DB_PASSWORD, or DATABASE_URL/SUPABASE_DATABASE_URL.",
   );
 }
-const isSupabase = /supabase\.(co|com|in)/i.test(url);
-const wantsSsl = isSupabase || /[?&]sslmode=(require|verify-ca|verify-full)/i.test(url);
+
+const isSupabase =
+  useComponents || (url ? /supabase\.(co|com|in)/i.test(url) : false);
+const wantsSsl =
+  isSupabase ||
+  (url ? /[?&]sslmode=(require|verify-ca|verify-full)/i.test(url) : false);
 
 let ssl: false | { ca: string; rejectUnauthorized: boolean } = false;
 if (wantsSsl) {
@@ -28,7 +39,16 @@ if (wantsSsl) {
   }
 }
 
-export const pool = new Pool({ connectionString: url, ssl });
+export const pool = useComponents
+  ? new Pool({
+      host: supaHost!,
+      port: Number(process.env.SUPABASE_DB_PORT ?? 5432),
+      user: process.env.SUPABASE_DB_USER ?? "postgres",
+      password: supaPassword!,
+      database: process.env.SUPABASE_DB_NAME ?? "postgres",
+      ssl,
+    })
+  : new Pool({ connectionString: url!, ssl });
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";
