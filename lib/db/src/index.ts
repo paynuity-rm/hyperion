@@ -7,13 +7,12 @@ import * as schema from "./schema";
 
 const { Pool } = pg;
 
-if (!process.env.DATABASE_URL) {
+const url = process.env.SUPABASE_DATABASE_URL ?? process.env.DATABASE_URL;
+if (!url) {
   throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
+    "DATABASE_URL or SUPABASE_DATABASE_URL must be set. Did you forget to provision a database?",
   );
 }
-
-const url = process.env.DATABASE_URL;
 const isSupabase = /supabase\.(co|com|in)/i.test(url);
 const wantsSsl = isSupabase || /[?&]sslmode=(require|verify-ca|verify-full)/i.test(url);
 
