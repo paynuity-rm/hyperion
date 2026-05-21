@@ -6,6 +6,7 @@ import { ThemeProvider } from "next-themes";
 import NotFound from "@/pages/not-found";
 import { AppShell } from "@/components/app-shell";
 import { GlobalFiltersProvider } from "@/components/global-filters";
+import { PortalGate } from "@/components/portal-gate";
 
 import Login from "@/pages/login";
 import ExecutiveOverview from "@/pages/executive-overview";
@@ -64,12 +65,14 @@ function App() {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-            <GlobalFiltersProvider>
-              <Router />
-            </GlobalFiltersProvider>
-          </WouterRouter>
-          <Toaster />
+          <PortalGate>
+            <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+              <GlobalFiltersProvider>
+                <Router />
+              </GlobalFiltersProvider>
+            </WouterRouter>
+            <Toaster />
+          </PortalGate>
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>
