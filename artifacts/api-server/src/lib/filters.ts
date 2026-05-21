@@ -30,7 +30,8 @@ export function filterConditions(f: GlobalFilters): SQL<unknown>[] {
   if (f.to) conds.push(lte(monthlySummaryTable.period, f.to));
   if (f.bank) conds.push(eq(monthlySummaryTable.bank, f.bank));
   if (f.processor) conds.push(eq(monthlySummaryTable.processor, f.processor));
-  if (f.actualsOnly) conds.push(eq(monthlySummaryTable.isProjected, false));
+  // is_projected was removed from the real Paynuity schema; actualsOnly is a no-op.
+  void f.actualsOnly;
   return conds;
 }
 

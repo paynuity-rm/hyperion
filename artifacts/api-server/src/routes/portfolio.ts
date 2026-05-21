@@ -77,7 +77,7 @@ router.get("/portfolio/trends", async (req, res): Promise<void> => {
   const rows = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       totalTrans: sql<number>`coalesce(sum(${m.totalTrans}), 0)`,
       revTotal: sql<number>`coalesce(sum(${m.revTotal}), 0)`,
@@ -108,13 +108,13 @@ router.get("/portfolio/cost-breakdown", async (req, res): Promise<void> => {
     .select({
       interchange: sql<number>`coalesce(sum(${m.expInterchange}), 0)`,
       cardBrand: sql<number>`coalesce(sum(${m.expCardBrand}), 0)`,
-      processor: sql<number>`coalesce(sum(${m.expProcessor}), 0)`,
+      processor: sql<number>`coalesce(sum(${m.expAuthDial} + ${m.expAuthIp} + ${m.expAuthSsl} + ${m.expAuthVoice} + ${m.expSettlement} + ${m.expBatches}), 0)`,
       chargebacks: sql<number>`coalesce(sum(${m.expChargebacks}), 0)`,
       batches: sql<number>`coalesce(sum(${m.expBatches}), 0)`,
       auth: sql<number>`coalesce(sum(${m.expAuthDial} + ${m.expAuthIp} + ${m.expAuthSsl} + ${m.expAuthVoice}), 0)`,
       settlement: sql<number>`coalesce(sum(${m.expSettlement}), 0)`,
       pci: sql<number>`coalesce(sum(${m.expPci}), 0)`,
-      other: sql<number>`coalesce(sum(${m.expOther}), 0)`,
+      other: sql<number>`coalesce(sum(coalesce(${m.expMerchServ},0) + coalesce(${m.expRegulatory},0)), 0)`,
     })
     .from(m)
     .where(where ?? sql`true`);
@@ -143,10 +143,10 @@ router.get("/portfolio/card-brand-split", async (req, res): Promise<void> => {
   const where = whereOf(f);
   const [agg] = await db
     .select({
-      visa: sql<number>`coalesce(sum(${m.visaEst}), 0)`,
-      mc: sql<number>`coalesce(sum(${m.mcEst}), 0)`,
-      discover: sql<number>`coalesce(sum(${m.discoverEst}), 0)`,
-      amex: sql<number>`coalesce(sum(${m.amexEst}), 0)`,
+      visa: sql<number>`0`,
+      mc: sql<number>`0`,
+      discover: sql<number>`0`,
+      amex: sql<number>`0`,
     })
     .from(m)
     .where(where ?? sql`true`);
@@ -244,20 +244,19 @@ router.get("/portfolio/volume-by-sic", async (req, res): Promise<void> => {
   const rows = await db
     .select({
       sicCode: merchantsTable.sicCode,
-      sicLabel: merchantsTable.sicLabel,
       volume: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       residual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
     })
     .from(m)
     .innerJoin(merchantsTable, sql`${m.merchantKey} = ${merchantsTable.merchantKey}`)
     .where(where ?? sql`true`)
-    .groupBy(merchantsTable.sicCode, merchantsTable.sicLabel)
+    .groupBy(merchantsTable.sicCode)
     .orderBy(desc(sql`coalesce(sum(${m.totalSales}), 0)`))
     .limit(20);
   res.json(
     rows.map((r) => ({
       key: r.sicCode ?? "—",
-      label: r.sicLabel ?? r.sicCode ?? "—",
+      label: r.sicCode ?? "—",
       value: Number(r.volume),
       secondary: Number(r.residual),
     })),

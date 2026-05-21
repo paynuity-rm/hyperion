@@ -60,7 +60,7 @@ router.get("/banks/:bankName", async (req, res): Promise<void> => {
   const trends = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       netResidual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
       revTotal: sql<number>`coalesce(sum(${m.revTotal}), 0)`,
@@ -172,7 +172,7 @@ router.get("/associations/:associationId", async (req, res): Promise<void> => {
   const trends = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       netResidual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
       activeMerchants: sql<number>`count(distinct ${m.merchantKey})`,
@@ -187,7 +187,7 @@ router.get("/associations/:associationId", async (req, res): Promise<void> => {
       merchantKey: merchantsTable.merchantKey,
       merchantDba: merchantsTable.merchantDba,
       state: merchantsTable.state,
-      sicLabel: merchantsTable.sicLabel,
+      sicCode: merchantsTable.sicCode,
       volume: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       residual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
     })
@@ -198,7 +198,7 @@ router.get("/associations/:associationId", async (req, res): Promise<void> => {
       merchantsTable.merchantKey,
       merchantsTable.merchantDba,
       merchantsTable.state,
-      merchantsTable.sicLabel,
+      merchantsTable.sicCode,
     )
     .orderBy(desc(sql`coalesce(sum(${m.totalSales}), 0)`))
     .limit(25);
@@ -219,7 +219,7 @@ router.get("/associations/:associationId", async (req, res): Promise<void> => {
       merchantKey: mer.merchantKey,
       merchantDba: mer.merchantDba,
       state: mer.state,
-      sicLabel: mer.sicLabel,
+      sicLabel: mer.sicCode,
       volume: Number(mer.volume),
       residual: Number(mer.residual),
     })),
@@ -258,16 +258,14 @@ router.get("/merchants", async (req, res): Promise<void> => {
     if (orCond) conds.push(orCond);
   }
   const where = conds.length ? and(...conds) : undefined;
-  const sortBy = q["sortBy"] ?? "lifetimeVolume";
+  const sortBy = q["sortBy"] ?? "merchantDba";
   const sortDir = q["sortDir"] === "asc" ? asc : desc;
   const sortCol =
-    sortBy === "lifetimeResidual"
-      ? merchantsTable.lifetimeResidual
-      : sortBy === "merchantDba"
-        ? merchantsTable.merchantDba
-        : sortBy === "state"
-          ? merchantsTable.state
-          : merchantsTable.lifetimeVolume;
+    sortBy === "state"
+      ? merchantsTable.state
+      : sortBy === "lastPeriod"
+        ? merchantsTable.lastPeriod
+        : merchantsTable.merchantDba;
 
   const baseList = db
     .select({
@@ -278,7 +276,6 @@ router.get("/merchants", async (req, res): Promise<void> => {
       merchantDba: merchantsTable.merchantDba,
       processor: merchantsTable.processor,
       sicCode: merchantsTable.sicCode,
-      sicLabel: merchantsTable.sicLabel,
       highRiskCategory: merchantsTable.highRiskCategory,
       city: merchantsTable.city,
       state: merchantsTable.state,
@@ -286,8 +283,6 @@ router.get("/merchants", async (req, res): Promise<void> => {
       lastPeriod: merchantsTable.lastPeriod,
       dateOpen: merchantsTable.dateOpen,
       dateClosed: merchantsTable.dateClosed,
-      lifetimeVolume: merchantsTable.lifetimeVolume,
-      lifetimeResidual: merchantsTable.lifetimeResidual,
     })
     .from(merchantsTable);
   const rowsQ = (where ? baseList.where(where) : baseList)
@@ -319,8 +314,8 @@ router.get("/merchants", async (req, res): Promise<void> => {
       firstPeriod: r.firstPeriod,
       lastPeriod: r.lastPeriod,
       status: r.dateClosed ? "closed" : "open",
-      lifetimeVolume: r.lifetimeVolume != null ? Number(r.lifetimeVolume) : null,
-      lifetimeResidual: r.lifetimeResidual != null ? Number(r.lifetimeResidual) : null,
+      lifetimeVolume: null,
+      lifetimeResidual: null,
     })),
     page,
     pageSize,
@@ -370,12 +365,12 @@ router.get("/merchants/:merchantKey", async (req, res): Promise<void> => {
       firstPeriod: merchant.firstPeriod,
       lastPeriod: merchant.lastPeriod,
       status: merchant.dateClosed ? "closed" : "open",
-      lifetimeVolume: merchant.lifetimeVolume != null ? Number(merchant.lifetimeVolume) : null,
-      lifetimeResidual: merchant.lifetimeResidual != null ? Number(merchant.lifetimeResidual) : null,
+      lifetimeVolume: null,
+      lifetimeResidual: null,
     },
     monthly: monthly.map((r) => ({
       period: r.period,
-      isProjected: r.isProjected,
+      isProjected: false,
       volume: Number(r.totalSales),
       transactions: Number(r.totalTrans),
       income: Number(r.revTotal),

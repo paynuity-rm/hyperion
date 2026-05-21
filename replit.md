@@ -34,6 +34,9 @@ Internal analytics platform that lets Paynuity's portfolio team explore merchant
 - Contract-first: OpenAPI drives both server validation schemas and client hooks. Regenerate after editing `openapi.yaml`.
 - Unavailable external data (Reserves, Payouts, Transactions, Auth approval-decline, Daily Funding) returns HTTP 501 with the exact admin-facing error message used by `ErrorState`.
 - `merchantKey` is `text` (not bigint) because real values exceed bigint max.
+- The app reads from a real Paynuity Supabase database whose data tables (`banks`, `associations`, `merchants`, `monthly_summary`) use PascalCase columns (e.g. `Total_Sales`, `Rev_Total`). The Drizzle schema in `lib/db/src/schema/index.ts` aliases its camelCase fields to those real columns. **Never** seed or truncate those tables. The seed only creates admin rows (`roles`, `users`, `settings`).
+- The real `monthly_summary` has no `is_projected` flag and no per-merchant card-brand split. Routes set `isProjected: false` and stub card-brand estimates to `0`. The "Actuals Only" filter is a no-op.
+- DB connection prefers `SUPABASE_DB_HOST` + `SUPABASE_DB_PASSWORD` (+ `SUPABASE_DB_PORT`/`USER`/`NAME`), then `SUPABASE_DATABASE_URL`, then `DATABASE_URL`. TLS uses the bundled Supabase root CA at `lib/db/certs/supabase-prod-ca-2021.crt`.
 - All KPI deltas wrap raw values in `{value, deltaPct}` (`KpiDelta`) for consistent rendering.
 
 ## Product

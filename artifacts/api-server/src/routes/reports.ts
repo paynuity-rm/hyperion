@@ -42,7 +42,7 @@ router.get("/reports/chargebacks", async (req, res): Promise<void> => {
   const trend = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       cbSales: sql<number>`coalesce(sum(${m.cbSales}), 0)`,
       cbTrans: sql<number>`coalesce(sum(${m.cbTrans}), 0)`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
@@ -212,10 +212,10 @@ router.get("/reports/residual-pl", async (req, res): Promise<void> => {
       revAvs: sql<number>`coalesce(sum(${m.revAvs}), 0)`,
       revPci: sql<number>`coalesce(sum(${m.revPci}), 0)`,
       revMoMin: sql<number>`coalesce(sum(${m.revMoMin}), 0)`,
-      revOther: sql<number>`coalesce(sum(${m.revOther}), 0)`,
+      revOther: sql<number>`0`,
       expInterchange: sql<number>`coalesce(sum(${m.expInterchange}), 0)`,
       expCardBrand: sql<number>`coalesce(sum(${m.expCardBrand}), 0)`,
-      expProcessor: sql<number>`coalesce(sum(${m.expProcessor}), 0)`,
+      expProcessor: sql<number>`coalesce(sum(coalesce(${m.expAuthDial},0) + coalesce(${m.expAuthIp},0) + coalesce(${m.expAuthSsl},0) + coalesce(${m.expAuthVoice},0) + coalesce(${m.expSettlement},0) + coalesce(${m.expBatches},0)), 0)`,
       expChargebacks: sql<number>`coalesce(sum(${m.expChargebacks}), 0)`,
       netResidual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
     })
@@ -225,7 +225,7 @@ router.get("/reports/residual-pl", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       revTotal: sql<number>`coalesce(sum(${m.revTotal}), 0)`,
       expTotal: sql<number>`coalesce(sum(${m.expTotal}), 0)`,
       netResidual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
@@ -242,9 +242,9 @@ router.get("/reports/residual-pl", async (req, res): Promise<void> => {
       { label: "Gross Revenue", value: Number(t.revTotal) },
       { label: "Interchange Cost", value: -Number(t.expInterchange) },
       { label: "Card Brand Cost", value: -Number(t.expCardBrand) },
-      { label: "Processor Cost", value: -Number(t.expProcessor) },
+      { label: "Processor Cost", value: -Number(t.expProcessor ?? 0) },
       { label: "Chargeback Cost", value: -Number(t.expChargebacks) },
-      { label: "Other Cost", value: -(Number(t.expTotal) - Number(t.expInterchange) - Number(t.expCardBrand) - Number(t.expProcessor) - Number(t.expChargebacks)) },
+      { label: "Other Cost", value: -(Number(t.expTotal ?? 0) - Number(t.expInterchange ?? 0) - Number(t.expCardBrand ?? 0) - Number(t.expProcessor ?? 0) - Number(t.expChargebacks ?? 0)) },
       { label: "Net Revenue", value: netRevenue },
       { label: "Partner Share", value: -(netRevenue - Number(t.netResidual)) },
       { label: "Net Residual", value: Number(t.netResidual) },
@@ -258,7 +258,7 @@ router.get("/reports/residual-pl", async (req, res): Promise<void> => {
       { line: "AVS", amount: Number(t.revAvs) },
       { line: "PCI", amount: Number(t.revPci) },
       { line: "Monthly Minimum", amount: Number(t.revMoMin) },
-      { line: "Other", amount: Number(t.revOther) },
+      { line: "Other", amount: Number(t.revOther ?? 0) },
     ],
     monthly: monthly.map((r) => ({
       period: r.period,
@@ -277,7 +277,7 @@ router.get("/reports/interchange", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       interchange: sql<number>`coalesce(sum(${m.expInterchange}), 0)`,
       cardBrand: sql<number>`coalesce(sum(${m.expCardBrand}), 0)`,
       volume: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
@@ -312,7 +312,7 @@ router.get("/reports/fee-income", async (req, res): Promise<void> => {
       pci: sql<number>`coalesce(sum(${m.revPci}), 0)`,
       moMin: sql<number>`coalesce(sum(${m.revMoMin}), 0)`,
       discount: sql<number>`coalesce(sum(${m.revDiscount}), 0)`,
-      other: sql<number>`coalesce(sum(${m.revOther}), 0)`,
+      other: sql<number>`0`,
     })
     .from(m)
     .where(where ?? sql`true`);
@@ -340,7 +340,7 @@ router.get("/reports/disputes", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       amexDispute: sql<number>`coalesce(sum(${m.amexDispute}), 0)`,
       amexRetrievals: sql<number>`coalesce(sum(${m.amexRetrievals}), 0)`,
       discoverDispute: sql<number>`coalesce(sum(${m.discoverDispute}), 0)`,
@@ -368,7 +368,7 @@ router.get("/reports/refunds", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       returnSales: sql<number>`coalesce(sum(${m.bankcardReturnSales}), 0)`,
       returnTrans: sql<number>`coalesce(sum(${m.bankcardReturnTrans}), 0)`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
@@ -397,7 +397,7 @@ router.get("/reports/pin-debit", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       pinSales: sql<number>`coalesce(sum(${m.pinDebitSales}), 0)`,
       pinTrans: sql<number>`coalesce(sum(${m.pinDebitTrans}), 0)`,
       pinInterchange: sql<number>`coalesce(sum(${m.pinDebitInterchange}), 0)`,
@@ -428,7 +428,7 @@ router.get("/reports/processing-volume", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       totalSales: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       totalTrans: sql<number>`coalesce(sum(${m.totalTrans}), 0)`,
       activeMerchants: sql<number>`count(distinct ${m.merchantKey})`,
@@ -554,7 +554,6 @@ router.get("/reports/industry", async (req, res): Promise<void> => {
   const rows = await db
     .select({
       sicCode: merchantsTable.sicCode,
-      sicLabel: merchantsTable.sicLabel,
       volume: sql<number>`coalesce(sum(${m.totalSales}), 0)`,
       residual: sql<number>`coalesce(sum(${m.netResidual}), 0)`,
       merchants: sql<number>`count(distinct ${m.merchantKey})`,
@@ -562,12 +561,12 @@ router.get("/reports/industry", async (req, res): Promise<void> => {
     .from(m)
     .innerJoin(merchantsTable, eq(merchantsTable.merchantKey, m.merchantKey))
     .where(where ?? sql`true`)
-    .groupBy(merchantsTable.sicCode, merchantsTable.sicLabel)
+    .groupBy(merchantsTable.sicCode)
     .orderBy(desc(sql`coalesce(sum(${m.totalSales}), 0)`));
   res.json(
     rows.map((r) => ({
       sicCode: r.sicCode ?? "—",
-      sicLabel: r.sicLabel ?? "—",
+      sicLabel: r.sicCode ?? "—",
       volume: Number(r.volume),
       residual: Number(r.residual),
       merchants: Number(r.merchants),
@@ -690,7 +689,7 @@ router.get("/reports/authorization", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       dial: sql<number>`coalesce(sum(${m.expAuthDial}), 0)`,
       ip: sql<number>`coalesce(sum(${m.expAuthIp}), 0)`,
       ssl: sql<number>`coalesce(sum(${m.expAuthSsl}), 0)`,
@@ -724,7 +723,7 @@ router.get("/reports/settlement", async (req, res): Promise<void> => {
   const monthly = await db
     .select({
       period: m.period,
-      isProjected: sql<boolean>`bool_or(${m.isProjected})`,
+      isProjected: sql<boolean>`false`,
       settlement: sql<number>`coalesce(sum(${m.expSettlement}), 0)`,
       batches: sql<number>`coalesce(sum(${m.expBatches}), 0)`,
       trans: sql<number>`coalesce(sum(${m.totalTrans}), 0)`,
